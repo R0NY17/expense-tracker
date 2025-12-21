@@ -1,0 +1,281 @@
+from __future__ import annotations
+
+import tkinter as tk
+from tkinter import ttk, messagebox
+from datetime import datetime
+from uuid import uuid4
+from typing import Any
+
+
+from expense_tracker.core.schema import (
+    DEFAULT_CATEGORIES,
+    DEFAULT_CURRENCY,
+    DEFAULT_PAYMENT_METHODS,
+)
+from expense_tracker.storage.excel_store import ExcelStore
+
+
+class ExpenseTrackerApp(tk.Tk):
+    def __init__(self) -> None:
+        super().__init__()
+
+        self.title("Expense Tracker")
+        self.geometry("820x620")
+        self.resizable(False, False)
+
+        self.store = ExcelStore()
+        self.store.ensure_ready()
+
+        self._build_vars()
+        self._build_ui()
+        self._refresh_category_options()
+        self._refresh_recent_table()
+
+    def _build_vars(self) -> None:
+        today = datetime.now().strftime("%Y-%m-%d")
+
+        self.var_date = tk.StringVar(value=today)
+        self.var_type = tk.StringVar(value="expense")
+        self.var_amount = tk.StringVar(value="")
+        self.var_category = tk.StringVar(value="")
+        self.var_payment = tk.StringVar(value=DEFAULT_PAYMENT_METHODS[0])
+        self.var_short_desc = tk.StringVar(value="")
+        self.var_notes = tk.StringVar(value="")
+
+    def _build_ui(self) -> None:
+        root = ttk.Frame(self, padding=16)
+        root.pack(fill="both", expand=True)
+
+        root.columnconfigure(0, weight=1)
+        root.columnconfigure(1, weight=1)
+        root.columnconfigure(2, weight=1)
+        root.columnconfigure(3, weight=1)
+        root.rowconfigure(13, weight=1)
+
+
+        title = ttk.Label(root, text="Add Transaction", font=("Segoe UI", 16, "bold"))
+        title.grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 12))
+
+        # Row 1: Date + Type
+        ttk.Label(root, text="Date (YYYY-MM-DD)").grid(row=1, column=0, sticky="w")
+        date_entry = ttk.Entry(root, textvariable=self.var_date, width=18)
+        date_entry.grid(row=2, column=0, sticky="w", pady=(2, 10))
+
+        ttk.Label(root, text="Type").grid(row=1, column=1, sticky="w")
+        type_combo = ttk.Combobox(
+            root,
+            textvariable=self.var_type,
+            values=["expense", "income"],
+            state="readonly",
+            width=16,
+        )
+        type_combo.grid(row=2, column=1, sticky="w", pady=(2, 10))
+        type_combo.bind("<<ComboboxSelected>>", lambda _e: self._refresh_category_options())
+
+        # Row 2: Amount + Currency (fixed for now)
+        ttk.Label(root, text="Amount").grid(row=3, column=0, sticky="w")
+        amount_entry = ttk.Entry(root, textvariable=self.var_amount, width=18)
+        amount_entry.grid(row=4, column=0, sticky="w", pady=(2, 10))
+
+        ttk.Label(root, text="Currency").grid(row=3, column=1, sticky="w")
+        currency_label = ttk.Label(root, text=DEFAULT_CURRENCY)
+        currency_label.grid(row=4, column=1, sticky="w", pady=(2, 10))
+
+        # Row 3: Category + Payment
+        ttk.Label(root, text="Category").grid(row=5, column=0, sticky="w")
+        self.category_combo = ttk.Combobox(
+            root,
+            textvariable=self.var_category,
+            values=[],
+            state="readonly",
+            width=18,
+        )
+        self.category_combo.grid(row=6, column=0, sticky="w", pady=(2, 10))
+
+        ttk.Label(root, text="Payment Method").grid(row=5, column=1, sticky="w")
+        payment_combo = ttk.Combobox(
+            root,
+            textvariable=self.var_payment,
+            values=DEFAULT_PAYMENT_METHODS,
+            state="readonly",
+            width=16,
+        )
+        payment_combo.grid(row=6, column=1, sticky="w", pady=(2, 10))
+
+        # Row 4: Short description
+        ttk.Label(root, text="Short Description").grid(row=7, column=0, sticky="w")
+        short_entry = ttk.Entry(root, textvariable=self.var_short_desc, width=40)
+        short_entry.grid(row=8, column=0, columnspan=2, sticky="w", pady=(2, 10))
+
+        # Row 5: Notes
+        ttk.Label(root, text="Notes (optional)").grid(row=9, column=0, sticky="w")
+        notes_entry = ttk.Entry(root, textvariable=self.var_notes, width=40)
+        notes_entry.grid(row=10, column=0, columnspan=2, sticky="w", pady=(2, 14))
+
+        # Buttons
+        add_btn = ttk.Button(root, text="Add", command=self.on_add)
+        add_btn.grid(row=11, column=0, sticky="w")
+
+        open_btn = ttk.Button(root, text="Open Excel File", command=self.on_open_excel)
+        open_btn.grid(row=11, column=1, sticky="w")
+
+        # Recent transactions table (Last 5)
+        recent_label = ttk.Label(root, text="Recent Transactions (Last 5)", font=("Segoe UI", 11, "bold"))
+        recent_label.grid(row=12, column=0, columnspan=4, sticky="w", pady=(18, 6))
+
+        columns = ("date", "type", "amount", "category", "short_description")
+
+        self.recent_tree = ttk.Treeview(root, columns=columns, show="headings", height=5)
+        self.recent_tree.heading("date", text="Date")
+        self.recent_tree.heading("type", text="Type")
+        self.recent_tree.heading("amount", text="Amount")
+        self.recent_tree.heading("category", text="Category")
+        self.recent_tree.heading("short_description", text="Short Description")
+
+        # Column widths (simple, readable)
+        self.recent_tree.column("date", width=100, anchor="w")
+        self.recent_tree.column("type", width=80, anchor="w")
+        self.recent_tree.column("amount", width=90, anchor="e")
+        self.recent_tree.column("category", width=130, anchor="w")
+        self.recent_tree.column("short_description", width=260, anchor="w")
+
+        self.recent_tree.grid(row=13, column=0, columnspan=4, sticky="we")
+
+        # Add a vertical scrollbar
+        scrollbar = ttk.Scrollbar(root, orient="vertical", command=self.recent_tree.yview)
+        self.recent_tree.grid(row=13, column=0, columnspan=4, sticky="nsew")
+        scrollbar.grid(row=13, column=4, sticky="ns")
+
+        # Expand spacing
+        root.columnconfigure(4, weight=0)
+
+    def _refresh_category_options(self) -> None:
+        tx_type = self.var_type.get().strip().lower()
+        categories = DEFAULT_CATEGORIES.get(tx_type, [])
+        self.category_combo["values"] = categories
+        if categories:
+            # set first category if current is empty or invalid
+            if self.var_category.get() not in categories:
+                self.var_category.set(categories[0])
+
+    def _refresh_recent_table(self) -> None:
+    # Clear existing rows
+        for item in self.recent_tree.get_children():
+            self.recent_tree.delete(item)
+
+        try:
+            rows = self.store.list_transactions()
+        except Exception as e:
+            # Table is not critical; show error once if needed
+            return
+
+        if not rows:
+            return
+
+        # Sort by created_at then date (best-effort), newest first
+        def sort_key(r: dict[str, Any]) -> str:
+            created = r.get("created_at")
+            if created:
+                return str(created)
+            return str(r.get("date", ""))
+
+        rows_sorted = sorted(rows, key=sort_key, reverse=True)
+        recent = rows_sorted[:5]
+
+        for r in recent:
+            date = r.get("date", "")
+            tx_type = r.get("type", "")
+            amount = r.get("amount", "")
+            category = r.get("category", "")
+            short_desc = r.get("short_description", "")
+
+            self.recent_tree.insert(
+                "",
+                "end",
+                values=(date, tx_type, amount, category, short_desc),
+            )
+
+    def _validate(self) -> tuple[bool, str]:
+        # Validate date
+        date_str = self.var_date.get().strip()
+        try:
+            datetime.strptime(date_str, "%Y-%m-%d")
+        except ValueError:
+            return False, "Date must be in YYYY-MM-DD format."
+
+        # Validate amount
+        amt_str = self.var_amount.get().strip().replace(",", ".")
+        if not amt_str:
+            return False, "Amount is required."
+        try:
+            amount = float(amt_str)
+        except ValueError:
+            return False, "Amount must be a number."
+        if amount <= 0:
+            return False, "Amount must be greater than 0."
+
+        # Validate short description
+        if not self.var_short_desc.get().strip():
+            return False, "Short description is required."
+
+        # Validate type/category
+        tx_type = self.var_type.get().strip().lower()
+        if tx_type not in ("expense", "income"):
+            return False, "Type must be 'expense' or 'income'."
+
+        if not self.var_category.get().strip():
+            return False, "Category is required."
+
+        return True, ""
+
+    def on_add(self) -> None:
+        ok, msg = self._validate()
+        if not ok:
+            messagebox.showerror("Validation error", msg)
+            return
+
+        now = datetime.now()
+
+        row = {
+            "id": str(uuid4()),
+            "date": self.var_date.get().strip(),
+            "type": self.var_type.get().strip().lower(),
+            "amount": float(self.var_amount.get().strip().replace(",", ".")),
+            "currency": DEFAULT_CURRENCY,
+            "category": self.var_category.get().strip(),
+            "payment_method": self.var_payment.get().strip(),
+            "short_description": self.var_short_desc.get().strip(),
+            "notes": self.var_notes.get().strip() or None,
+            "created_at": now.isoformat(timespec="seconds"),
+        }
+
+        try:
+            self.store.add_transaction(row)
+        except Exception as e:
+            messagebox.showerror("Save failed", str(e))
+            return
+
+        # Clear inputs for fast entry
+        self.var_amount.set("")
+        self.var_short_desc.set("")
+        self.var_notes.set("")
+        self._refresh_recent_table()
+        messagebox.showinfo("Saved", "Transaction added to Excel successfully.")
+
+    def on_open_excel(self) -> None:
+        # Windows: open file with default program (Excel)
+        path = self.store.config.path
+        try:
+            import os
+            os.startfile(path)  # type: ignore[attr-defined]
+        except Exception as e:
+            messagebox.showerror("Open failed", str(e))
+
+
+def main() -> None:
+    app = ExpenseTrackerApp()
+    app.mainloop()
+
+
+if __name__ == "__main__":
+    main()
