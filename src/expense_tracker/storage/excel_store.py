@@ -98,6 +98,15 @@ class ExcelStore:
             result.append(item)
 
         return result
+    
+    def get_transaction_by_id(self, transaction_id: str) -> Optional[Dict[str, object]]:
+        rows = self.list_transactions()
+        tid = str(transaction_id)
+        for r in rows:
+            if str(r.get("id", "")) == tid:
+                return r
+        return None
+
 
     # ---------- internal helpers ----------
 

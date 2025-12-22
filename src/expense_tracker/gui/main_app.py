@@ -306,7 +306,14 @@ class ExpenseTrackerApp(tk.Tk):
         self.var_short_desc.set(str(short_desc))
 
         # Notes are not in the recent table. Best-effort: clear for now.
-        self.var_notes.set("")
+        full = self.store.get_transaction_by_id(self.editing_transaction_id)
+        if full:
+            self.var_notes.set(str(full.get("notes") or ""))
+            pm = full.get("payment_method")
+            if pm:
+                self.var_payment.set(str(pm))
+        else:
+                self.var_notes.set("")
 
         # Update category options after setting type, then ensure category is valid
         self._refresh_category_options()
