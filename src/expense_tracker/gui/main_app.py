@@ -124,6 +124,9 @@ class ExpenseTrackerApp(tk.Tk):
         edit_btn.grid(row=11, column=3, sticky="w")
         self.update_btn = ttk.Button(root, text="Save Update", command=self.on_save_update, state="disabled")
         self.update_btn.grid(row=11, column=4, sticky="w")
+        self.cancel_btn = ttk.Button(root, text="Cancel Edit", command=self.on_cancel_edit, state="disabled")
+        self.cancel_btn.grid(row=11, column=5, sticky="w")
+
 
         delete_btn = ttk.Button(root, text="Delete Selected", command=self.on_delete_selected)
         delete_btn.grid(row=11, column=2, sticky="w")
@@ -313,7 +316,7 @@ class ExpenseTrackerApp(tk.Tk):
             if pm:
                 self.var_payment.set(str(pm))
         else:
-                self.var_notes.set("")
+            self.var_notes.set("")
 
         # Update category options after setting type, then ensure category is valid
         self._refresh_category_options()
@@ -321,8 +324,26 @@ class ExpenseTrackerApp(tk.Tk):
             self.var_category.set(str(category))
         
         self.update_btn.config(state="normal")
+        self.cancel_btn.config(state="normal")
 
-    
+    def on_cancel_edit(self) -> None:
+        # Exit edit mode
+        self.editing_transaction_id = None
+
+        # Disable edit-only buttons
+        self.update_btn.config(state="disabled")
+        self.cancel_btn.config(state="disabled")
+
+        # Clear inputs (keep date default as today, and reset type/category)
+        today = datetime.now().strftime("%Y-%m-%d")
+        self.var_date.set(today)
+        self.var_type.set("expense")
+        self._refresh_category_options()
+
+        self.var_amount.set("")
+        self.var_short_desc.set("")
+        self.var_notes.set("")
+
     def on_save_update(self) -> None:
         if not self.editing_transaction_id:
             messagebox.showwarning("Not editing", "Click 'Edit Selected' first.")
@@ -359,6 +380,7 @@ class ExpenseTrackerApp(tk.Tk):
         # Exit edit mode + clear form
         self.editing_transaction_id = None
         self.update_btn.config(state="disabled")
+        self.cancel_btn.config(state="disabled")
 
         self.var_amount.set("")
         self.var_short_desc.set("")
