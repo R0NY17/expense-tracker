@@ -71,7 +71,7 @@ class ExpenseTrackerApp(tk.Tk):
             width=16,
         )
         type_combo.grid(row=2, column=1, sticky="w", pady=(2, 10))
-        type_combo.bind("<<ComboboxSelected>>", lambda _e: self._refresh_category_options())
+        type_combo.bind("<<ComboboxSelected>>", self.on_type_changed)
 
         # Row 2: Amount + Currency (fixed for now)
         ttk.Label(root, text="Amount").grid(row=3, column=0, sticky="w")
@@ -419,6 +419,17 @@ class ExpenseTrackerApp(tk.Tk):
 
         self._refresh_recent_table()
         messagebox.showinfo("Deleted", "Transaction deleted successfully.")
+
+    def on_type_changed(self, _event: object | None = None) -> None:
+        # Refresh category list based on the selected type
+        self._refresh_category_options()
+
+        # Ensure currently selected category is valid for the new type
+        tx_type = self.var_type.get().strip().lower()
+        valid = DEFAULT_CATEGORIES.get(tx_type, [])
+        if valid and self.var_category.get() not in valid:
+            self.var_category.set(valid[0])
+
 
 
     def on_open_excel(self) -> None:
