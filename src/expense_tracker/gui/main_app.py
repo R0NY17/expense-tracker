@@ -31,8 +31,12 @@ class ExpenseTrackerApp(tk.Tk):
         self.editing_transaction_id: str | None = None
 
         # Analytics UI state
-        self._analytics_chart_frame: ttk.Frame | None = None
-        self._analytics_canvas: FigureCanvasTkAgg | None = None
+        self._analytics_monthly_frame: ttk.Frame | None = None
+        self._analytics_weekly_frame: ttk.Frame | None = None
+        self._analytics_category_frame: ttk.Frame | None = None
+        self._analytics_canvas_monthly: FigureCanvasTkAgg | None = None
+        self._analytics_canvas_weekly: FigureCanvasTkAgg | None = None
+        self._analytics_canvas_category: FigureCanvasTkAgg | None = None
 
         self._build_vars()
         self._build_ui()
@@ -194,7 +198,7 @@ class ExpenseTrackerApp(tk.Tk):
         tab_transactions.columnconfigure(4, weight=0)
 
         # ----------------------------
-        # Analytics tab (embedded chart)
+        # Analytics tab (Monthly + Weekly)
         # ----------------------------
         analytics_controls = ttk.Frame(tab_analytics)
         analytics_controls.pack(fill="x")
@@ -202,47 +206,121 @@ class ExpenseTrackerApp(tk.Tk):
         refresh_analytics_btn = ttk.Button(analytics_controls, text="Refresh", command=self._refresh_analytics)
         refresh_analytics_btn.pack(side="left")
 
-        self._analytics_chart_frame = ttk.Frame(tab_analytics)
-        self._analytics_chart_frame.pack(fill="both", expand=True, pady=(10, 0))
+        analytics_notebook = ttk.Notebook(tab_analytics)
+        analytics_notebook.pack(fill="both", expand=True, pady=(10, 0))
+
+        monthly_tab = ttk.Frame(analytics_notebook, padding=8)
+        weekly_tab = ttk.Frame(analytics_notebook, padding=8)
+        category_tab = ttk.Frame(analytics_notebook, padding=8)
+
+        analytics_notebook.add(monthly_tab, text="Monthly")
+        analytics_notebook.add(weekly_tab, text="Weekly")
+        analytics_notebook.add(category_tab, text="Expense by Category")
+
+        self._analytics_monthly_frame = ttk.Frame(monthly_tab)
+        self._analytics_monthly_frame.pack(fill="both", expand=True)
+
+        self._analytics_weekly_frame = ttk.Frame(weekly_tab)
+        self._analytics_weekly_frame.pack(fill="both", expand=True)
+
+        self._analytics_category_frame = ttk.Frame(category_tab)
+        self._analytics_category_frame.pack(fill="both", expand=True)
+
+        self._analytics_monthly_frame = ttk.Frame(monthly_tab)
+        self._analytics_monthly_frame.pack(fill="both", expand=True)
+
+        self._analytics_weekly_frame = ttk.Frame(weekly_tab)
+        self._analytics_weekly_frame.pack(fill="both", expand=True)
 
         self._refresh_analytics()
 
     def _refresh_analytics(self) -> None:
-        if self._analytics_chart_frame is None:
+        if self._analytics_monthly_frame is None or self._analytics_weekly_frame is None:
             return
 
         rows = self.store.list_transactions()
         res = build_analytics(rows)
 
-        # Clear old chart widgets
-        for child in self._analytics_chart_frame.winfo_children():
+        # ----- MONTHLY -----
+        for child in self._analytics_monthly_frame.winfo_children():
             child.destroy()
 
-        fig = Figure(figsize=(8, 4.5), dpi=100)
-        ax = fig.add_subplot(111)
+        fig_m = Figure(figsize=(8, 4.5), dpi=100)
+        ax_m = fig_m.add_subplot(111)
 
-        df = res.monthly
-        if df.empty:
-            ax.set_title("Monthly Income vs Expense (no data)")
+        df_m = res.monthly
+        if df_m.empty:
+            ax_m.set_title("Monthly Income vs Expense (no data)")
         else:
-            x = list(df.index)
-            ax.plot(x, df["income"], marker="o", label="Income")
-            ax.plot(x, df["expense"], marker="o", label="Expense")
-            ax.set_title("Monthly Income vs Expense")
-            ax.set_xlabel("Month")
-            ax.set_ylabel("Amount")
-            ax.grid(True, linestyle="--", alpha=0.4)
-            ax.legend()
+            x = list(df_m.index)
+            ax_m.plot(x, df_m["income"], marker="o", label="Income")
+            ax_m.plot(x, df_m["expense"], marker="o", label="Expense")
+            ax_m.set_title("Monthly Income vs Expense")
+            ax_m.set_xlabel("Month")
+            ax_m.set_ylabel("Amount")
+            ax_m.grid(True, linestyle="--", alpha=0.4)
+            ax_m.legend()
+            ax_m.set_xticks(range(len(x)))
+            ax_m.set_xticklabels(x, rotation=45, ha="right")
 
-            ax.set_xticks(range(len(x)))
-            ax.set_xticklabels(x, rotation=45, ha="right")
+        fig_m.tight_layout()
+        canvas_m = FigureCanvasTkAgg(fig_m, master=self._analytics_monthly_frame)
+        canvas_m.draw()
+        canvas_m.get_tk_widget().pack(fill="both", expand=True)
+        self._analytics_canvas_monthly = canvas_m
 
-        fig.tight_layout()
+        # ----- WEEKLY -----
+        for child in self._analytics_weekly_frame.winfo_children():
+            child.destroy()
 
-        canvas = FigureCanvasTkAgg(fig, master=self._analytics_chart_frame)
-        canvas.draw()
-        canvas.get_tk_widget().pack(fill="both", expand=True)
-        self._analytics_canvas = canvas
+        fig_w = Figure(figsize=(8, 4.5), dpi=100)
+        ax_w = fig_w.add_subplot(111)
+
+        df_w = res.weekly
+        if df_w.empty:
+            ax_w.set_title("Weekly Income vs Expense (no data)")
+        else:
+            xw = list(df_w.index)
+            ax_w.plot(xw, df_w["income"], marker="o", label="Income")
+            ax_w.plot(xw, df_w["expense"], marker="o", label="Expense")
+            ax_w.set_title("Weekly Income vs Expense")
+            ax_w.set_xlabel("Week (ISO)")
+            ax_w.set_ylabel("Amount")
+            ax_w.grid(True, linestyle="--", alpha=0.4)
+            ax_w.legend()
+            ax_w.set_xticks(range(len(xw)))
+            ax_w.set_xticklabels(xw, rotation=45, ha="right")
+
+        fig_w.tight_layout()
+        canvas_w = FigureCanvasTkAgg(fig_w, master=self._analytics_weekly_frame)
+        canvas_w.draw()
+        canvas_w.get_tk_widget().pack(fill="both", expand=True)
+        self._analytics_canvas_weekly = canvas_w
+
+        # ----- EXPENSE BY CATEGORY -----
+        for child in self._analytics_category_frame.winfo_children():
+            child.destroy()
+
+        fig_c = Figure(figsize=(8, 4.5), dpi=100)
+        ax_c = fig_c.add_subplot(111)
+
+        df_c = res.category_expense
+        if df_c.empty:
+            ax_c.set_title("Expense by Category (no data)")
+        else:
+            ax_c.bar(df_c["category"], df_c["total"])
+            ax_c.set_title("Expense by Category")
+            ax_c.set_xlabel("Category")
+            ax_c.set_ylabel("Total Amount")
+            ax_c.grid(True, axis="y", linestyle="--", alpha=0.4)
+            ax_c.set_xticks(range(len(df_c)))
+            ax_c.set_xticklabels(df_c["category"], rotation=45, ha="right")
+
+        fig_c.tight_layout()
+        canvas_c = FigureCanvasTkAgg(fig_c, master=self._analytics_category_frame)
+        canvas_c.draw()
+        canvas_c.get_tk_widget().pack(fill="both", expand=True)
+        self._analytics_canvas_category = canvas_c
 
     def _refresh_category_options(self) -> None:
         tx_type = self.var_type.get().strip().lower()
