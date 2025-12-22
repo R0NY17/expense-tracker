@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pandas as pd
+
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -124,3 +126,65 @@ class ExcelStore:
         for t, cats in DEFAULT_CATEGORIES.items():
             for c in cats:
                 ws.append([t, c])
+
+    def _load_df(self) -> pd.DataFrame:
+        self.ensure_ready()
+        df = pd.read_excel(self.config.path, sheet_name=TRANSACTIONS_SHEET, dtype=str)
+
+        # Ensure expected headers exist (and correct order)
+        missing = [c for c in TRANSACTION_COLUMNS if c not in df.columns]
+        if missing:
+            raise ValueError(f"Missing columns in '{TRANSACTIONS_SHEET}': {missing}")
+
+        # Normalize id to string for stable comparison
+        df["id"] = df["id"].astype(str)
+
+        return df
+
+    def _save_df(self, df: pd.DataFrame) -> None:
+        # Keep only expected columns + order
+        df = df[TRANSACTION_COLUMNS].copy()
+
+        # Overwrite only the transactions sheet
+        with pd.ExcelWriter(
+            self.config.path,
+            engine="openpyxl",
+            mode="a",
+            if_sheet_exists="replace",
+        ) as writer:
+            df.to_excel(writer, sheet_name=TRANSACTIONS_SHEET, index=False)
+
+
+    def delete_transaction(self, transaction_id: str) -> None:
+        df = self._load_df()
+        if df.empty:
+            raise KeyError(f"Transaction not found: {transaction_id}")
+
+        before = len(df)
+        df = df[df["id"] != str(transaction_id)].copy()
+        after = len(df)
+
+        if before == after:
+            raise KeyError(f"Transaction not found: {transaction_id}")
+
+        self._save_df(df)
+
+
+    def update_transaction(self, transaction_id: str, updated_row: Dict[str, object]) -> None:
+        df = self._load_df()
+        if df.empty:
+            raise KeyError(f"Transaction not found: {transaction_id}")
+
+        mask = df["id"] == str(transaction_id)
+        if not mask.any():
+            raise KeyError(f"Transaction not found: {transaction_id}")
+
+        # Keep same id; update remaining fields
+        for col in TRANSACTION_COLUMNS:
+            if col == "id":
+                continue
+            if col in updated_row:
+                df.loc[mask, col] = str(updated_row[col])
+
+        self._save_df(df)
+

@@ -119,11 +119,14 @@ class ExpenseTrackerApp(tk.Tk):
         open_btn = ttk.Button(root, text="Open Excel File", command=self.on_open_excel)
         open_btn.grid(row=11, column=1, sticky="w")
 
+        delete_btn = ttk.Button(root, text="Delete Selected", command=self.on_delete_selected)
+        delete_btn.grid(row=11, column=2, sticky="w")
+
         # Recent transactions table (Last 5)
         recent_label = ttk.Label(root, text="Recent Transactions (Last 5)", font=("Segoe UI", 11, "bold"))
         recent_label.grid(row=12, column=0, columnspan=4, sticky="w", pady=(18, 6))
 
-        columns = ("date", "type", "amount", "category", "short_description")
+        columns = ("id", "date", "type", "amount", "category", "short_description")
 
         self.recent_tree = ttk.Treeview(root, columns=columns, show="headings", height=5)
         self.recent_tree.heading("date", text="Date")
@@ -132,12 +135,16 @@ class ExpenseTrackerApp(tk.Tk):
         self.recent_tree.heading("category", text="Category")
         self.recent_tree.heading("short_description", text="Short Description")
 
+        self.recent_tree.heading("id", text="ID")
+        
         # Column widths (simple, readable)
         self.recent_tree.column("date", width=100, anchor="w")
         self.recent_tree.column("type", width=80, anchor="w")
         self.recent_tree.column("amount", width=90, anchor="e")
         self.recent_tree.column("category", width=130, anchor="w")
         self.recent_tree.column("short_description", width=260, anchor="w")
+
+        self.recent_tree.column("id", width=0, stretch=False)
 
         self.recent_tree.grid(row=13, column=0, columnspan=4, sticky="we")
 
@@ -183,6 +190,7 @@ class ExpenseTrackerApp(tk.Tk):
         recent = rows_sorted[:5]
 
         for r in recent:
+            tx_id = r.get("id", "")
             date = r.get("date", "")
             tx_type = r.get("type", "")
             amount = r.get("amount", "")
@@ -192,7 +200,7 @@ class ExpenseTrackerApp(tk.Tk):
             self.recent_tree.insert(
                 "",
                 "end",
-                values=(date, tx_type, amount, category, short_desc),
+                values=(tx_id, date, tx_type, amount, category, short_desc),
             )
 
     def _validate(self) -> tuple[bool, str]:
@@ -261,6 +269,38 @@ class ExpenseTrackerApp(tk.Tk):
         self.var_notes.set("")
         self._refresh_recent_table()
         messagebox.showinfo("Saved", "Transaction added to Excel successfully.")
+
+    def on_delete_selected(self) -> None:
+        sel = self.recent_tree.selection()
+        if not sel:
+            messagebox.showwarning("No selection", "Please select a transaction to delete.")
+            return
+
+        values = self.recent_tree.item(sel[0], "values")
+        if not values or len(values) < 1:
+            messagebox.showerror("Delete failed", "Could not read selected transaction.")
+            return
+
+        tx_id = str(values[0]).strip()
+        if not tx_id:
+            messagebox.showerror("Delete failed", "Selected transaction has no ID.")
+            return
+
+        if not messagebox.askyesno("Confirm delete", "Delete the selected transaction?"):
+            return
+
+        try:
+            self.store.delete_transaction(tx_id)
+        except KeyError as e:
+            messagebox.showerror("Delete failed", str(e))
+            return
+        except Exception as e:
+            messagebox.showerror("Delete failed", f"Unexpected error: {e}")
+            return
+
+        self._refresh_recent_table()
+        messagebox.showinfo("Deleted", "Transaction deleted successfully.")
+
 
     def on_open_excel(self) -> None:
         # Windows: open file with default program (Excel)
