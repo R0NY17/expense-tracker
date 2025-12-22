@@ -6,6 +6,8 @@ from datetime import datetime
 from uuid import uuid4
 from typing import Any
 
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.figure import Figure
 
 from expense_tracker.core.schema import (
     DEFAULT_CATEGORIES,
@@ -13,6 +15,7 @@ from expense_tracker.core.schema import (
     DEFAULT_PAYMENT_METHODS,
 )
 from expense_tracker.storage.excel_store import ExcelStore
+from expense_tracker.analytics.aggregations import build_analytics
 
 
 class ExpenseTrackerApp(tk.Tk):
@@ -26,6 +29,10 @@ class ExpenseTrackerApp(tk.Tk):
         self.store = ExcelStore()
         self.store.ensure_ready()
         self.editing_transaction_id: str | None = None
+
+        # Analytics UI state
+        self._analytics_chart_frame: ttk.Frame | None = None
+        self._analytics_canvas: FigureCanvasTkAgg | None = None
 
         self._build_vars()
         self._build_ui()
@@ -47,24 +54,36 @@ class ExpenseTrackerApp(tk.Tk):
         root = ttk.Frame(self, padding=16)
         root.pack(fill="both", expand=True)
 
-        root.columnconfigure(0, weight=1)
-        root.columnconfigure(1, weight=1)
-        root.columnconfigure(2, weight=1)
-        root.columnconfigure(3, weight=1)
-        root.rowconfigure(13, weight=1)
+        # Notebook (Transactions + Analytics)
+        notebook = ttk.Notebook(root)
+        notebook.pack(fill="both", expand=True)
 
+        tab_transactions = ttk.Frame(notebook, padding=16)
+        tab_analytics = ttk.Frame(notebook, padding=16)
 
-        title = ttk.Label(root, text="Add Transaction", font=("Segoe UI", 16, "bold"))
+        notebook.add(tab_transactions, text="Transactions")
+        notebook.add(tab_analytics, text="Analytics")
+
+        # ----------------------------
+        # Transactions tab (existing UI)
+        # ----------------------------
+        tab_transactions.columnconfigure(0, weight=1)
+        tab_transactions.columnconfigure(1, weight=1)
+        tab_transactions.columnconfigure(2, weight=1)
+        tab_transactions.columnconfigure(3, weight=1)
+        tab_transactions.rowconfigure(13, weight=1)
+
+        title = ttk.Label(tab_transactions, text="Add Transaction", font=("Segoe UI", 16, "bold"))
         title.grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 12))
 
         # Row 1: Date + Type
-        ttk.Label(root, text="Date (YYYY-MM-DD)").grid(row=1, column=0, sticky="w")
-        date_entry = ttk.Entry(root, textvariable=self.var_date, width=18)
+        ttk.Label(tab_transactions, text="Date (YYYY-MM-DD)").grid(row=1, column=0, sticky="w")
+        date_entry = ttk.Entry(tab_transactions, textvariable=self.var_date, width=18)
         date_entry.grid(row=2, column=0, sticky="w", pady=(2, 10))
 
-        ttk.Label(root, text="Type").grid(row=1, column=1, sticky="w")
+        ttk.Label(tab_transactions, text="Type").grid(row=1, column=1, sticky="w")
         type_combo = ttk.Combobox(
-            root,
+            tab_transactions,
             textvariable=self.var_type,
             values=["expense", "income"],
             state="readonly",
@@ -74,18 +93,18 @@ class ExpenseTrackerApp(tk.Tk):
         type_combo.bind("<<ComboboxSelected>>", self.on_type_changed)
 
         # Row 2: Amount + Currency (fixed for now)
-        ttk.Label(root, text="Amount").grid(row=3, column=0, sticky="w")
-        amount_entry = ttk.Entry(root, textvariable=self.var_amount, width=18)
+        ttk.Label(tab_transactions, text="Amount").grid(row=3, column=0, sticky="w")
+        amount_entry = ttk.Entry(tab_transactions, textvariable=self.var_amount, width=18)
         amount_entry.grid(row=4, column=0, sticky="w", pady=(2, 10))
 
-        ttk.Label(root, text="Currency").grid(row=3, column=1, sticky="w")
-        currency_label = ttk.Label(root, text=DEFAULT_CURRENCY)
+        ttk.Label(tab_transactions, text="Currency").grid(row=3, column=1, sticky="w")
+        currency_label = ttk.Label(tab_transactions, text=DEFAULT_CURRENCY)
         currency_label.grid(row=4, column=1, sticky="w", pady=(2, 10))
 
         # Row 3: Category + Payment
-        ttk.Label(root, text="Category").grid(row=5, column=0, sticky="w")
+        ttk.Label(tab_transactions, text="Category").grid(row=5, column=0, sticky="w")
         self.category_combo = ttk.Combobox(
-            root,
+            tab_transactions,
             textvariable=self.var_category,
             values=[],
             state="readonly",
@@ -93,9 +112,9 @@ class ExpenseTrackerApp(tk.Tk):
         )
         self.category_combo.grid(row=6, column=0, sticky="w", pady=(2, 10))
 
-        ttk.Label(root, text="Payment Method").grid(row=5, column=1, sticky="w")
+        ttk.Label(tab_transactions, text="Payment Method").grid(row=5, column=1, sticky="w")
         payment_combo = ttk.Combobox(
-            root,
+            tab_transactions,
             textvariable=self.var_payment,
             values=DEFAULT_PAYMENT_METHODS,
             state="readonly",
@@ -104,66 +123,126 @@ class ExpenseTrackerApp(tk.Tk):
         payment_combo.grid(row=6, column=1, sticky="w", pady=(2, 10))
 
         # Row 4: Short description
-        ttk.Label(root, text="Short Description").grid(row=7, column=0, sticky="w")
-        short_entry = ttk.Entry(root, textvariable=self.var_short_desc, width=40)
+        ttk.Label(tab_transactions, text="Short Description").grid(row=7, column=0, sticky="w")
+        short_entry = ttk.Entry(tab_transactions, textvariable=self.var_short_desc, width=40)
         short_entry.grid(row=8, column=0, columnspan=2, sticky="w", pady=(2, 10))
 
         # Row 5: Notes
-        ttk.Label(root, text="Notes (optional)").grid(row=9, column=0, sticky="w")
-        notes_entry = ttk.Entry(root, textvariable=self.var_notes, width=40)
+        ttk.Label(tab_transactions, text="Notes (optional)").grid(row=9, column=0, sticky="w")
+        notes_entry = ttk.Entry(tab_transactions, textvariable=self.var_notes, width=40)
         notes_entry.grid(row=10, column=0, columnspan=2, sticky="w", pady=(2, 14))
 
         # Buttons
-        add_btn = ttk.Button(root, text="Add", command=self.on_add)
+        add_btn = ttk.Button(tab_transactions, text="Add", command=self.on_add)
         add_btn.grid(row=11, column=0, sticky="w")
 
-        open_btn = ttk.Button(root, text="Open Excel File", command=self.on_open_excel)
+        open_btn = ttk.Button(tab_transactions, text="Open Excel File", command=self.on_open_excel)
         open_btn.grid(row=11, column=1, sticky="w")
 
-        edit_btn = ttk.Button(root, text="Edit Selected", command=self.on_edit_selected)
-        edit_btn.grid(row=11, column=3, sticky="w")
-        self.update_btn = ttk.Button(root, text="Save Update", command=self.on_save_update, state="disabled")
-        self.update_btn.grid(row=11, column=4, sticky="w")
-        self.cancel_btn = ttk.Button(root, text="Cancel Edit", command=self.on_cancel_edit, state="disabled")
-        self.cancel_btn.grid(row=11, column=5, sticky="w")
-
-
-        delete_btn = ttk.Button(root, text="Delete Selected", command=self.on_delete_selected)
+        delete_btn = ttk.Button(tab_transactions, text="Delete Selected", command=self.on_delete_selected)
         delete_btn.grid(row=11, column=2, sticky="w")
 
+        edit_btn = ttk.Button(tab_transactions, text="Edit Selected", command=self.on_edit_selected)
+        edit_btn.grid(row=11, column=3, sticky="w")
+
+        self.update_btn = ttk.Button(
+            tab_transactions,
+            text="Save Update",
+            command=self.on_save_update,
+            state="disabled",
+        )
+        self.update_btn.grid(row=11, column=4, sticky="w")
+
+        self.cancel_btn = ttk.Button(
+            tab_transactions,
+            text="Cancel Edit",
+            command=self.on_cancel_edit,
+            state="disabled",
+        )
+        self.cancel_btn.grid(row=11, column=5, sticky="w")
+
         # Recent transactions table (Last 5)
-        recent_label = ttk.Label(root, text="Recent Transactions (Last 5)", font=("Segoe UI", 11, "bold"))
+        recent_label = ttk.Label(tab_transactions, text="Recent Transactions (Last 5)", font=("Segoe UI", 11, "bold"))
         recent_label.grid(row=12, column=0, columnspan=4, sticky="w", pady=(18, 6))
 
         columns = ("id", "date", "type", "amount", "category", "short_description")
 
-        self.recent_tree = ttk.Treeview(root, columns=columns, show="headings", height=5)
+        self.recent_tree = ttk.Treeview(tab_transactions, columns=columns, show="headings", height=5)
         self.recent_tree.heading("date", text="Date")
         self.recent_tree.heading("type", text="Type")
         self.recent_tree.heading("amount", text="Amount")
         self.recent_tree.heading("category", text="Category")
         self.recent_tree.heading("short_description", text="Short Description")
-
         self.recent_tree.heading("id", text="ID")
-        
+
         # Column widths (simple, readable)
         self.recent_tree.column("date", width=100, anchor="w")
         self.recent_tree.column("type", width=80, anchor="w")
         self.recent_tree.column("amount", width=90, anchor="e")
         self.recent_tree.column("category", width=130, anchor="w")
         self.recent_tree.column("short_description", width=260, anchor="w")
-
         self.recent_tree.column("id", width=0, stretch=False)
 
         self.recent_tree.grid(row=13, column=0, columnspan=4, sticky="we")
 
         # Add a vertical scrollbar
-        scrollbar = ttk.Scrollbar(root, orient="vertical", command=self.recent_tree.yview)
+        scrollbar = ttk.Scrollbar(tab_transactions, orient="vertical", command=self.recent_tree.yview)
         self.recent_tree.grid(row=13, column=0, columnspan=4, sticky="nsew")
         scrollbar.grid(row=13, column=4, sticky="ns")
 
         # Expand spacing
-        root.columnconfigure(4, weight=0)
+        tab_transactions.columnconfigure(4, weight=0)
+
+        # ----------------------------
+        # Analytics tab (embedded chart)
+        # ----------------------------
+        analytics_controls = ttk.Frame(tab_analytics)
+        analytics_controls.pack(fill="x")
+
+        refresh_analytics_btn = ttk.Button(analytics_controls, text="Refresh", command=self._refresh_analytics)
+        refresh_analytics_btn.pack(side="left")
+
+        self._analytics_chart_frame = ttk.Frame(tab_analytics)
+        self._analytics_chart_frame.pack(fill="both", expand=True, pady=(10, 0))
+
+        self._refresh_analytics()
+
+    def _refresh_analytics(self) -> None:
+        if self._analytics_chart_frame is None:
+            return
+
+        rows = self.store.list_transactions()
+        res = build_analytics(rows)
+
+        # Clear old chart widgets
+        for child in self._analytics_chart_frame.winfo_children():
+            child.destroy()
+
+        fig = Figure(figsize=(8, 4.5), dpi=100)
+        ax = fig.add_subplot(111)
+
+        df = res.monthly
+        if df.empty:
+            ax.set_title("Monthly Income vs Expense (no data)")
+        else:
+            x = list(df.index)
+            ax.plot(x, df["income"], marker="o", label="Income")
+            ax.plot(x, df["expense"], marker="o", label="Expense")
+            ax.set_title("Monthly Income vs Expense")
+            ax.set_xlabel("Month")
+            ax.set_ylabel("Amount")
+            ax.grid(True, linestyle="--", alpha=0.4)
+            ax.legend()
+
+            ax.set_xticks(range(len(x)))
+            ax.set_xticklabels(x, rotation=45, ha="right")
+
+        fig.tight_layout()
+
+        canvas = FigureCanvasTkAgg(fig, master=self._analytics_chart_frame)
+        canvas.draw()
+        canvas.get_tk_widget().pack(fill="both", expand=True)
+        self._analytics_canvas = canvas
 
     def _refresh_category_options(self) -> None:
         tx_type = self.var_type.get().strip().lower()
@@ -175,13 +254,13 @@ class ExpenseTrackerApp(tk.Tk):
                 self.var_category.set(categories[0])
 
     def _refresh_recent_table(self) -> None:
-    # Clear existing rows
+        # Clear existing rows
         for item in self.recent_tree.get_children():
             self.recent_tree.delete(item)
 
         try:
             rows = self.store.list_transactions()
-        except Exception as e:
+        except Exception:
             # Table is not critical; show error once if needed
             return
 
@@ -247,7 +326,10 @@ class ExpenseTrackerApp(tk.Tk):
 
     def on_add(self) -> None:
         if self.editing_transaction_id:
-            messagebox.showwarning("Editing in progress", "You are editing a transaction. Click 'Save Update' or re-open the app to add a new one.")
+            messagebox.showwarning(
+                "Editing in progress",
+                "You are editing a transaction. Click 'Save Update' or re-open the app to add a new one.",
+            )
             return
 
         ok, msg = self._validate()
@@ -322,7 +404,7 @@ class ExpenseTrackerApp(tk.Tk):
         self._refresh_category_options()
         if self.var_category.get() != str(category):
             self.var_category.set(str(category))
-        
+
         self.update_btn.config(state="normal")
         self.cancel_btn.config(state="normal")
 
@@ -429,8 +511,6 @@ class ExpenseTrackerApp(tk.Tk):
         valid = DEFAULT_CATEGORIES.get(tx_type, [])
         if valid and self.var_category.get() not in valid:
             self.var_category.set(valid[0])
-
-
 
     def on_open_excel(self) -> None:
         # Windows: open file with default program (Excel)
