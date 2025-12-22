@@ -25,6 +25,7 @@ class ExpenseTrackerApp(tk.Tk):
 
         self.store = ExcelStore()
         self.store.ensure_ready()
+        self.editing_transaction_id: str | None = None
 
         self._build_vars()
         self._build_ui()
@@ -118,6 +119,11 @@ class ExpenseTrackerApp(tk.Tk):
 
         open_btn = ttk.Button(root, text="Open Excel File", command=self.on_open_excel)
         open_btn.grid(row=11, column=1, sticky="w")
+
+        edit_btn = ttk.Button(root, text="Edit Selected", command=self.on_edit_selected)
+        edit_btn.grid(row=11, column=3, sticky="w")
+        self.update_btn = ttk.Button(root, text="Save Update", command=self.on_save_update, state="disabled")
+        self.update_btn.grid(row=11, column=4, sticky="w")
 
         delete_btn = ttk.Button(root, text="Delete Selected", command=self.on_delete_selected)
         delete_btn.grid(row=11, column=2, sticky="w")
@@ -237,6 +243,10 @@ class ExpenseTrackerApp(tk.Tk):
         return True, ""
 
     def on_add(self) -> None:
+        if self.editing_transaction_id:
+            messagebox.showwarning("Editing in progress", "You are editing a transaction. Click 'Save Update' or re-open the app to add a new one.")
+            return
+
         ok, msg = self._validate()
         if not ok:
             messagebox.showerror("Validation error", msg)
@@ -269,6 +279,86 @@ class ExpenseTrackerApp(tk.Tk):
         self.var_notes.set("")
         self._refresh_recent_table()
         messagebox.showinfo("Saved", "Transaction added to Excel successfully.")
+
+    def on_edit_selected(self) -> None:
+        sel = self.recent_tree.selection()
+        if not sel:
+            messagebox.showwarning("No selection", "Please select a transaction to edit.")
+            return
+
+        values = self.recent_tree.item(sel[0], "values")
+        if not values or len(values) < 6:
+            messagebox.showerror("Edit failed", "Could not read selected transaction.")
+            return
+
+        tx_id, date, tx_type, amount, category, short_desc = values
+
+        self.editing_transaction_id = str(tx_id).strip() or None
+        if not self.editing_transaction_id:
+            messagebox.showerror("Edit failed", "Selected transaction has no ID.")
+            return
+
+        # Populate the form fields
+        self.var_date.set(str(date))
+        self.var_type.set(str(tx_type))
+        self.var_amount.set(str(amount))
+        self.var_category.set(str(category))
+        self.var_short_desc.set(str(short_desc))
+
+        # Notes are not in the recent table. Best-effort: clear for now.
+        self.var_notes.set("")
+
+        # Update category options after setting type, then ensure category is valid
+        self._refresh_category_options()
+        if self.var_category.get() != str(category):
+            self.var_category.set(str(category))
+        
+        self.update_btn.config(state="normal")
+
+    
+    def on_save_update(self) -> None:
+        if not self.editing_transaction_id:
+            messagebox.showwarning("Not editing", "Click 'Edit Selected' first.")
+            return
+
+        ok, msg = self._validate()
+        if not ok:
+            messagebox.showerror("Validation error", msg)
+            return
+
+        # Build an updated row WITHOUT creating a new id
+        updated_row = {
+            "id": self.editing_transaction_id,  # keep same id
+            "date": self.var_date.get().strip(),
+            "type": self.var_type.get().strip().lower(),
+            "amount": float(self.var_amount.get().strip().replace(",", ".")),
+            "currency": DEFAULT_CURRENCY,
+            "category": self.var_category.get().strip(),
+            "payment_method": self.var_payment.get().strip(),
+            "short_description": self.var_short_desc.get().strip(),
+            "notes": self.var_notes.get().strip() or None,
+            # keep created_at as-is (we do not change it on edit)
+        }
+
+        try:
+            self.store.update_transaction(self.editing_transaction_id, updated_row)
+        except KeyError as e:
+            messagebox.showerror("Update failed", str(e))
+            return
+        except Exception as e:
+            messagebox.showerror("Update failed", f"Unexpected error: {e}")
+            return
+
+        # Exit edit mode + clear form
+        self.editing_transaction_id = None
+        self.update_btn.config(state="disabled")
+
+        self.var_amount.set("")
+        self.var_short_desc.set("")
+        self.var_notes.set("")
+
+        self._refresh_recent_table()
+        messagebox.showinfo("Updated", "Transaction updated successfully.")
 
     def on_delete_selected(self) -> None:
         sel = self.recent_tree.selection()
