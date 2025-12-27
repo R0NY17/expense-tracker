@@ -53,6 +53,10 @@ class ExpenseTrackerApp(tk.Tk):
         self.var_payment = tk.StringVar(value=DEFAULT_PAYMENT_METHODS[0])
         self.var_short_desc = tk.StringVar(value="")
         self.var_notes = tk.StringVar(value="")
+        self.var_total_income = tk.StringVar(value="Income: 0.00")
+        self.var_total_expense = tk.StringVar(value="Expense: 0.00")
+        self.var_total_net = tk.StringVar(value="Net: 0.00")
+
 
     def _build_ui(self) -> None:
         root = ttk.Frame(self, padding=16)
@@ -206,6 +210,13 @@ class ExpenseTrackerApp(tk.Tk):
         refresh_analytics_btn = ttk.Button(analytics_controls, text="Refresh", command=self._refresh_analytics)
         refresh_analytics_btn.pack(side="left")
 
+        totals_row = ttk.Frame(tab_analytics)
+        totals_row.pack(fill="x", pady=(10, 0))
+
+        ttk.Label(totals_row, textvariable=self.var_total_income, font=("Segoe UI", 11, "bold")).pack(side="left", padx=(0, 20))
+        ttk.Label(totals_row, textvariable=self.var_total_expense, font=("Segoe UI", 11, "bold")).pack(side="left", padx=(0, 20))
+        ttk.Label(totals_row, textvariable=self.var_total_net, font=("Segoe UI", 11, "bold")).pack(side="left")
+
         analytics_notebook = ttk.Notebook(tab_analytics)
         analytics_notebook.pack(fill="both", expand=True, pady=(10, 0))
 
@@ -240,6 +251,14 @@ class ExpenseTrackerApp(tk.Tk):
 
         rows = self.store.list_transactions()
         res = build_analytics(rows)
+
+        total_income = float(res.monthly["income"].sum()) if not res.monthly.empty else 0.0
+        total_expense = float(res.monthly["expense"].sum()) if not res.monthly.empty else 0.0
+        total_net = total_income - total_expense
+
+        self.var_total_income.set(f"Income: {DEFAULT_CURRENCY} {total_income:.2f}")
+        self.var_total_expense.set(f"Expense: {DEFAULT_CURRENCY} {total_expense:.2f}")
+        self.var_total_net.set(f"Net: {DEFAULT_CURRENCY} {total_net:.2f}")
 
         # ----- MONTHLY -----
         for child in self._analytics_monthly_frame.winfo_children():
@@ -369,6 +388,15 @@ class ExpenseTrackerApp(tk.Tk):
                 values=(tx_id, date, tx_type, amount, category, short_desc),
             )
 
+    def _maybe_refresh_analytics(self) -> None:
+        # Analytics frames exist only after UI is built; refresh only when available.
+        try:
+            self._refresh_analytics()
+        except Exception:
+            # Analytics should never break core transaction actions.
+            return
+
+
     def _validate(self) -> tuple[bool, str]:
         # Validate date
         date_str = self.var_date.get().strip()
@@ -441,6 +469,7 @@ class ExpenseTrackerApp(tk.Tk):
         self.var_short_desc.set("")
         self.var_notes.set("")
         self._refresh_recent_table()
+        self._maybe_refresh_analytics()
         messagebox.showinfo("Saved", "Transaction added to Excel successfully.")
 
     def on_edit_selected(self) -> None:
@@ -547,6 +576,7 @@ class ExpenseTrackerApp(tk.Tk):
         self.var_notes.set("")
 
         self._refresh_recent_table()
+        self._maybe_refresh_analytics()
         messagebox.showinfo("Updated", "Transaction updated successfully.")
 
     def on_delete_selected(self) -> None:
@@ -578,6 +608,7 @@ class ExpenseTrackerApp(tk.Tk):
             return
 
         self._refresh_recent_table()
+        self._maybe_refresh_analytics()
         messagebox.showinfo("Deleted", "Transaction deleted successfully.")
 
     def on_type_changed(self, _event: object | None = None) -> None:
